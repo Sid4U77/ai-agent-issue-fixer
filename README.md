@@ -127,6 +127,62 @@ choices in `main()`.
 | `requirements.txt` | Empty — stdlib only, nothing to install |
 | `README.md` | This file |
 
+## HTTP backend
+
+`backend/` serves the agent loop over HTTP with FastAPI + uvicorn. A
+request supplies the issue text; the backend runs the real `Agent`
+from `agent.py` (demo backend by default) and returns the diagnosis,
+the proposed unified diff, and the reproduction result. **Dry-run by
+default** — files are never modified unless the request sets
+`"apply": true`.
+
+```bash
+cd ai-agent
+# The agent itself is stdlib-only; the backend adds FastAPI + uvicorn:
+pip install -r backend/requirements.txt
+
+# Start the server
+uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+Endpoints:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /health` | Status and the default target repo (`sample_app/`) |
+| `POST /run` | Run the agent on an issue; returns diagnosis, patch, reproduction, and (if applied) verification |
+
+```bash
+# Dry-run on the sample issue (files unchanged):
+curl -X POST http://127.0.0.1:8000/run \
+  -H 'Content-Type: application/json' \
+  -d '{"issue": "Shipping is charged once per item instead of once per order. Three items ($10 + $10 + $5) should total $30.00 but total $40.00. The code is probably in sample_app/cart.py, in calculate_total()."}'
+# -> {"diagnosis": "DIAGNOSIS (demo rule-based brain): `shipping` is a flat ...",
+#     "patch": "--- a/.../cart.py\n+++ b/...", "reproduction_before": 40.0,
+#     "reproduction_reproduced": true, "applied": false, ...}
+
+# Apply the patch and verify it (against the project's sample_app):
+curl -X POST http://127.0.0.1:8000/run \
+  -H 'Content-Type: application/json' \
+  -d '{"issue": "<same issue text>", "apply": true}'
+# -> {"applied": true, "reproduction_after": 30.0, "verified": true}
+
+# Point at a different repo, or use the real LLM backend:
+#   {"issue": "...", "repo": "/path/to/your-code"}
+#   {"issue": "...", "backend": "openai"}   # needs OPENAI_API_KEY set
+```
+
+Notes:
+
+- The `log` field in the response carries the agent's full console
+  output (plan → inspect → reason → propose/verify).
+- The `repo` field is optional and defaults to `sample_app/`. If you
+  apply a patch to a copy of a repo placed outside this project, the
+  project's own test runner may fail to import the copy (its
+  `test_cart.py` imports `sample_app.cart` from the project root) —
+  the patch still applies and the reproduction result is still
+  reported, but `verified` will be `false` in that case.
+
 ## Limitations (honest ones)
 
 - The demo brain is rule-based, not an LLM: it fixes the bug patterns
