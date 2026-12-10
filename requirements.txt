@@ -1,0 +1,3 @@
+# No third-party dependencies — Python standard library only.
+# The demo backend and the optional OpenAI backend both use stdlib
+# (urllib / json / difflib). Nothing to install.
